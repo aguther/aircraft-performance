@@ -1,3 +1,4 @@
+import { saveExportBlob } from "../export/saveExportBlob";
 import { useEffect, useMemo, useState } from "react";
 import { Gauge, Plane, Settings } from "lucide-react";
 import { calculateStall as calculateG115BStall } from "../aircraft/g115b/calculators";
@@ -87,14 +88,14 @@ async function exportChart(inputs: StallInputs, result: StallResult) {
   await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Überziehgeschwindigkeit.png`, "image/png");
 }
 
-async function exportChartPdf(inputs: StallInputs, result: StallResult, options: { openWindow?: Window | null } = {}) {
+async function exportChartPdf(inputs: StallInputs, result: StallResult, options: { openWindow?: Window | null; share?: boolean } = {}) {
   const { canvas, exportDate } = await createStallExportCanvas(inputs, result);
   const blob = await createPdfBlobFromCanvas(canvas);
   if (options.openWindow) {
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Überziehgeschwindigkeit.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Überziehgeschwindigkeit.pdf`, "application/pdf", options);
 }
 
 async function createStallExportCanvas(inputs: StallInputs, result: StallResult) {
@@ -137,30 +138,15 @@ async function createStallExportCanvas(inputs: StallInputs, result: StallResult)
   return { canvas, exportDate };
 }
 
-async function saveExportBlob(blob: Blob, fileName: string, type: string) {
-  const file = new File([blob], fileName, { type });
-  if (navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] });
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 function ChartCard({ inputs, result }: { inputs: StallInputs; result: StallResult }) {
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const saveImage = async () => {
     setExporting("png");
     try { await exportChart(inputs, result); } finally { setExporting(null); }
   };
-  const savePdf = async () => {
-    setExporting("pdf");
-    try { await exportChartPdf(inputs, result); } finally { setExporting(null); }
+  const savePdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
+    try { await exportChartPdf(inputs, result, { share }); } finally { setExporting(null); }
   };
   const openPdf = async () => {
     setExporting("pdf-open");
@@ -188,8 +174,11 @@ function ChartCard({ inputs, result }: { inputs: StallInputs; result: StallResul
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onClick={saveImage}>
             {exporting === "png" ? "Erzeuge PNG…" : "PNG speichern"}
           </button>
-          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={savePdf}>
-            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF speichern"}
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(true)}>
+            {exporting === "pdf-share" ? "PDF vorbereiten…" : "PDF teilen"}
+          </button>
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(false)}>
+            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF herunterladen"}
           </button>
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>
             {exporting === "pdf-open" ? "PDF öffnen…" : "PDF öffnen"}

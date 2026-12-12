@@ -1,3 +1,4 @@
+import { saveExportBlob } from "../export/saveExportBlob";
 import { useEffect, useMemo, useState } from "react";
 import { CloudSun, Gauge, Plane, Road } from "lucide-react";
 import { takeoffTrace as calculateDr400TakeoffTrace } from "../aircraft/dr400/calculators";
@@ -243,7 +244,7 @@ async function exportChartImage(inputs: TakeoffInputs, result: TakeoffResult, ex
   await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Startstreckenberechnung.png`, "image/png");
 }
 
-async function exportChartPdf(inputs: TakeoffInputs, result: TakeoffResult, exportContext: ExportContext, options: { openWindow?: Window | null } = {}) {
+async function exportChartPdf(inputs: TakeoffInputs, result: TakeoffResult, exportContext: ExportContext, options: { openWindow?: Window | null; share?: boolean } = {}) {
   const { canvas, exportDate } = await createTakeoffExportCanvas(inputs, result, exportContext);
   const pages = createPdfProvenancePages(canvas, exportContext, CHART_PAGE_SPLIT_Y);
   const blob = await createA4LandscapePdfBlobFromCanvases(pages);
@@ -251,7 +252,7 @@ async function exportChartPdf(inputs: TakeoffInputs, result: TakeoffResult, expo
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Startstreckenberechnung.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Startstreckenberechnung.pdf`, "application/pdf", options);
 }
 
 function drawWrappedExportText(context: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, options: { color?: string; weight?: number; size?: number; lineHeight?: number } = {}) {
@@ -375,14 +376,14 @@ async function exportPathImage(inputs: TakeoffInputs, result: TakeoffResult, exp
   await saveExportBlob(blob, `${timestamp(exportDate)}Z ${filenameSafeLabel(aircraftLabel)} Startstreckenberechnung.png`, "image/png");
 }
 
-async function exportPathPdf(inputs: TakeoffInputs, result: TakeoffResult, exportContext: ExportContext, aircraftLabel: string, options: { openWindow?: Window | null } = {}) {
+async function exportPathPdf(inputs: TakeoffInputs, result: TakeoffResult, exportContext: ExportContext, aircraftLabel: string, options: { openWindow?: Window | null; share?: boolean } = {}) {
   const { canvas, exportDate } = await createTakeoffPathExportCanvas(inputs, result, exportContext, aircraftLabel);
   const blob = await createPdfBlobFromCanvas(appendPdfProvenance(canvas, exportContext));
   if (options.openWindow) {
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${timestamp(exportDate)}Z ${filenameSafeLabel(aircraftLabel)} Startstreckenberechnung.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${timestamp(exportDate)}Z ${filenameSafeLabel(aircraftLabel)} Startstreckenberechnung.pdf`, "application/pdf", options);
 }
 
 async function createTakeoffExportCanvas(inputs: TakeoffInputs, result: TakeoffResult, exportContext: ExportContext) {
@@ -449,24 +450,9 @@ async function createTakeoffExportCanvas(inputs: TakeoffInputs, result: TakeoffR
   return { canvas, exportDate };
 }
 
-async function saveExportBlob(blob: Blob, fileName: string, type: string, options: { share?: boolean } = {}) {
-  const file = new File([blob], fileName, { type });
-  if ((options.share ?? true) && navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] });
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 function TraceabilityCard({ inputs, result, exportContext }: { inputs: TakeoffInputs; result: TakeoffResult; exportContext: ExportContext }) {
   const [view, setView] = useState<"chart" | "path">("chart");
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const points = createChartPoints(inputs, result);
   const finalDistancePoint: ChartPoint = [1227, chartDistanceY(result.takeoffDistanceMeters)];
 
@@ -481,10 +467,10 @@ function TraceabilityCard({ inputs, result, exportContext }: { inputs: TakeoffIn
     }
   };
 
-  const exportPdf = async () => {
-    setExporting("pdf");
+  const exportPdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
     try {
-      await exportChartPdf(inputs, result, exportContext);
+      await exportChartPdf(inputs, result, exportContext, { share });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
     } finally {
@@ -525,8 +511,11 @@ function TraceabilityCard({ inputs, result, exportContext }: { inputs: TakeoffIn
             <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onClick={exportImage}>
               {exporting === "png" ? "Erzeuge PNG…" : "PNG speichern"}
             </button>
-            <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={exportPdf}>
-              {exporting === "pdf" ? "PDF vorbereiten…" : "PDF speichern"}
+            <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => exportPdf(true)}>
+              {exporting === "pdf-share" ? "PDF vorbereiten…" : "PDF teilen"}
+            </button>
+            <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => exportPdf(false)}>
+              {exporting === "pdf" ? "PDF vorbereiten…" : "PDF herunterladen"}
             </button>
             <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>
               {exporting === "pdf-open" ? "PDF öffnen…" : "PDF öffnen"}
@@ -560,7 +549,7 @@ function TraceabilityCard({ inputs, result, exportContext }: { inputs: TakeoffIn
 }
 
 function PathTraceabilityCard({ inputs, result, exportContext, aircraftLabel }: { inputs: TakeoffInputs; result: TakeoffResult; exportContext: ExportContext; aircraftLabel: string }) {
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const exportImage = async () => {
     setExporting("png");
     try {
@@ -571,10 +560,10 @@ function PathTraceabilityCard({ inputs, result, exportContext, aircraftLabel }: 
       setExporting(null);
     }
   };
-  const exportPdf = async () => {
-    setExporting("pdf");
+  const exportPdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
     try {
-      await exportPathPdf(inputs, result, exportContext, aircraftLabel);
+      await exportPathPdf(inputs, result, exportContext, aircraftLabel, { share });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
     } finally {
@@ -605,7 +594,8 @@ function PathTraceabilityCard({ inputs, result, exportContext, aircraftLabel }: 
       <div className="traceability-toolbar">
         <div className="takeoff-chart-actions">
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onClick={exportImage}>{exporting === "png" ? "Erzeuge PNG…" : "PNG speichern"}</button>
-          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={exportPdf}>{exporting === "pdf" ? "PDF vorbereiten…" : "PDF speichern"}</button>
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => exportPdf(true)}>{exporting === "pdf-share" ? "PDF vorbereiten…" : "PDF teilen"}</button>
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => exportPdf(false)}>{exporting === "pdf" ? "PDF vorbereiten…" : "PDF herunterladen"}</button>
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>{exporting === "pdf-open" ? "PDF öffnen…" : "PDF öffnen"}</button>
         </div>
       </div>

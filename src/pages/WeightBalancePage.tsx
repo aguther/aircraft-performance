@@ -1,3 +1,4 @@
+import { saveExportBlob } from "../export/saveExportBlob";
 import { useEffect, useMemo, useState } from "react";
 import { Gauge, Weight } from "lucide-react";
 import { calculateWeightBalance as calculateG115BWeightBalance } from "../aircraft/g115b/calculators";
@@ -242,21 +243,6 @@ function canvasToBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("PNG konnte nicht erzeugt werden.")), "image/png");
   });
-}
-
-async function saveExportBlob(blob: Blob, fileName: string, type: string) {
-  const file = new File([blob], fileName, { type });
-  if (navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] });
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function exportText(
@@ -710,7 +696,7 @@ async function exportWeightBalancePdf(
   landingResult: WeightBalanceResult,
   landingFuelLiters: number,
   meta: WeightBalanceExportMeta,
-  options: { openWindow?: Window | null } = {},
+  options: { openWindow?: Window | null; share?: boolean } = {},
 ) {
   const { canvas, exportDate } = await createWeightBalanceExportCanvas(plan, startResult, landingResult, landingFuelLiters, meta);
   const blob = await createPdfBlobFromCanvas(canvas, { orientation: "landscape", maxDimensionPx: 2400 });
@@ -718,7 +704,7 @@ async function exportWeightBalancePdf(
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${timestamp(exportDate)}Z ${filenameSafeLabel(meta.aircraftLabel)} Beladeplan ${plan.registration}.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${timestamp(exportDate)}Z ${filenameSafeLabel(meta.aircraftLabel)} Beladeplan ${plan.registration}.pdf`, "application/pdf", options);
 }
 
 function WeightBalanceExportCard({
@@ -734,7 +720,7 @@ function WeightBalanceExportCard({
   plan: WeightBalancePlan;
   startResult: WeightBalanceResult;
 }) {
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const saveImage = async () => {
     setExporting("png");
     try {
@@ -743,10 +729,10 @@ function WeightBalanceExportCard({
       setExporting(null);
     }
   };
-  const savePdf = async () => {
-    setExporting("pdf");
+  const savePdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
     try {
-      await exportWeightBalancePdf(plan, startResult, landingResult, landingFuelLiters, meta);
+      await exportWeightBalancePdf(plan, startResult, landingResult, landingFuelLiters, meta, { share });
     } finally {
       setExporting(null);
     }
@@ -777,8 +763,11 @@ function WeightBalanceExportCard({
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onClick={saveImage}>
             {exporting === "png" ? "Erzeuge PNG…" : "PNG speichern"}
           </button>
-          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={savePdf}>
-            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF speichern"}
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(true)}>
+            {exporting === "pdf-share" ? "PDF vorbereiten…" : "PDF teilen"}
+          </button>
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(false)}>
+            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF herunterladen"}
           </button>
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>
             {exporting === "pdf-open" ? "PDF öffnen…" : "PDF öffnen"}

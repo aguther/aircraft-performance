@@ -1,3 +1,4 @@
+import { saveExportBlob } from "../export/saveExportBlob";
 import { useEffect, useMemo, useState } from "react";
 import { Gauge, Mountain, Plane } from "lucide-react";
 import { useAircraft } from "../app/AircraftContext";
@@ -171,14 +172,14 @@ async function exportCharts(inputs: CruiseViewInputs, charts: readonly CruiseCha
   await saveExportBlob(blob, `${time}Z Grob G115B Reiseflugberechnung.png`, "image/png");
 }
 
-async function exportChartsPdf(inputs: CruiseViewInputs, charts: readonly CruiseChart[], options: { openWindow?: Window | null } = {}) {
+async function exportChartsPdf(inputs: CruiseViewInputs, charts: readonly CruiseChart[], options: { openWindow?: Window | null; share?: boolean } = {}) {
   const { canvas, time } = await createCruiseExportCanvas(inputs, charts);
   const blob = await createPdfBlobFromCanvas(canvas, { maxDimensionPx: 3600 });
   if (options.openWindow) {
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${time}Z Grob G115B Reiseflugberechnung.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${time}Z Grob G115B Reiseflugberechnung.pdf`, "application/pdf", options);
 }
 
 function drawChartTrace(context: CanvasRenderingContext2D, chart: CruiseChart, trace: ReturnType<typeof createTrace>, xOffset: number, yOffset: number) {
@@ -228,23 +229,8 @@ async function createCruiseExportCanvas(inputs: CruiseViewInputs, charts: readon
   return { canvas, time };
 }
 
-async function saveExportBlob(blob: Blob, fileName: string, type: string) {
-  const file = new File([blob], fileName, { type });
-  if (navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] });
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 function CruiseExportToolbar({ inputs, charts }: { inputs: CruiseViewInputs; charts: readonly CruiseChart[] }) {
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const saveImage = async () => {
     setExporting("png");
     try {
@@ -253,10 +239,10 @@ function CruiseExportToolbar({ inputs, charts }: { inputs: CruiseViewInputs; cha
       setExporting(null);
     }
   };
-  const savePdf = async () => {
-    setExporting("pdf");
+  const savePdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
     try {
-      await exportChartsPdf(inputs, charts);
+      await exportChartsPdf(inputs, charts, { share });
     } finally {
       setExporting(null);
     }
@@ -287,8 +273,11 @@ function CruiseExportToolbar({ inputs, charts }: { inputs: CruiseViewInputs; cha
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onClick={saveImage}>
             {exporting === "png" ? "Erzeuge PNG…" : "Charts PNG speichern"}
           </button>
-          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={savePdf}>
-            {exporting === "pdf" ? "PDF vorbereiten…" : "Charts PDF speichern"}
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(true)}>
+            {exporting === "pdf-share" ? "PDF vorbereiten…" : "Charts PDF teilen"}
+          </button>
+          <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(false)}>
+            {exporting === "pdf" ? "PDF vorbereiten…" : "Charts PDF herunterladen"}
           </button>
           <button className="takeoff-chart-download" type="button" disabled={exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>
             {exporting === "pdf-open" ? "PDF öffnen…" : "Charts PDF öffnen"}

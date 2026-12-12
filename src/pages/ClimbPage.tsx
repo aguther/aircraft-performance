@@ -1,3 +1,4 @@
+import { saveExportBlob } from "../export/saveExportBlob";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { PlaneLanding, PlaneTakeoff } from "lucide-react";
@@ -193,7 +194,7 @@ async function exportChart(from: LegState, to: LegState, inputs: { departureDens
   await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Steigflugberechnung.png`, "image/png");
 }
 
-async function exportChartPdf(from: LegState, to: LegState, inputs: { departureDensityAltitudeFt: number; destinationDensityAltitudeFt: number }, result: ClimbResult, options: { openWindow?: Window | null } = {}) {
+async function exportChartPdf(from: LegState, to: LegState, inputs: { departureDensityAltitudeFt: number; destinationDensityAltitudeFt: number }, result: ClimbResult, options: { openWindow?: Window | null; share?: boolean } = {}) {
   const exportCanvas = await createClimbExportCanvas(from, to, inputs, result);
   if (!exportCanvas) return;
   const { canvas, exportDate } = exportCanvas;
@@ -202,7 +203,7 @@ async function exportChartPdf(from: LegState, to: LegState, inputs: { departureD
     openExportBlob(blob, options.openWindow);
     return;
   }
-  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Steigflugberechnung.pdf`, "application/pdf");
+  await saveExportBlob(blob, `${timestamp(exportDate)}Z Grob G115B Steigflugberechnung.pdf`, "application/pdf", options);
 }
 
 async function createClimbExportCanvas(from: LegState, to: LegState, inputs: { departureDensityAltitudeFt: number; destinationDensityAltitudeFt: number }, result: ClimbResult) {
@@ -236,21 +237,6 @@ async function createClimbExportCanvas(from: LegState, to: LegState, inputs: { d
   return { canvas, exportDate };
 }
 
-async function saveExportBlob(blob: Blob, fileName: string, type: string) {
-  const file = new File([blob], fileName, { type });
-  if (navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] });
-    return;
-  }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 function ContextCard({ inputs, result }: { inputs: { departureDensityAltitudeFt: number; destinationDensityAltitudeFt: number }; result: ClimbResult }) {
   return (
     <CalculatorCard title="Rahmenbedingungen">
@@ -270,15 +256,15 @@ function ContextCard({ inputs, result }: { inputs: { departureDensityAltitudeFt:
 }
 
 function ChartCard({ from, to, inputs, result }: { from: LegState; to: LegState; inputs: { departureDensityAltitudeFt: number; destinationDensityAltitudeFt: number }; result: ClimbResult }) {
-  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-open" | null>(null);
+  const [exporting, setExporting] = useState<"png" | "pdf" | "pdf-share" | "pdf-open" | null>(null);
   const valid = !result.error && result.climbTimeMinutes !== null && result.climbFuelLiters !== null && result.climbDistanceKm !== null && result.climbDistanceNm !== null;
   const saveImage = async () => {
     setExporting("png");
     try { await exportChart(from, to, inputs, result); } finally { setExporting(null); }
   };
-  const savePdf = async () => {
-    setExporting("pdf");
-    try { await exportChartPdf(from, to, inputs, result); } finally { setExporting(null); }
+  const savePdf = async (share: boolean) => {
+    setExporting(share ? "pdf-share" : "pdf");
+    try { await exportChartPdf(from, to, inputs, result, { share }); } finally { setExporting(null); }
   };
   const openPdf = async () => {
     setExporting("pdf-open");
@@ -306,8 +292,11 @@ function ChartCard({ from, to, inputs, result }: { from: LegState; to: LegState;
           <button className="takeoff-chart-download" type="button" disabled={!valid || exporting !== null} onClick={saveImage}>
             {exporting === "png" ? "Erzeuge PNG…" : "PNG speichern"}
           </button>
-          <button className="takeoff-chart-download" type="button" disabled={!valid || exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={savePdf}>
-            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF speichern"}
+          <button className="takeoff-chart-download" type="button" disabled={!valid || exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(true)}>
+            {exporting === "pdf-share" ? "PDF vorbereiten…" : "PDF teilen"}
+          </button>
+          <button className="takeoff-chart-download" type="button" disabled={!valid || exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={() => savePdf(false)}>
+            {exporting === "pdf" ? "PDF vorbereiten…" : "PDF herunterladen"}
           </button>
           <button className="takeoff-chart-download" type="button" disabled={!valid || exporting !== null} onFocus={warmPdfExportModule} onPointerEnter={warmPdfExportModule} onClick={openPdf}>
             {exporting === "pdf-open" ? "PDF öffnen…" : "PDF öffnen"}
