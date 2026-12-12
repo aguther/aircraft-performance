@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const FLIGHT_PLAN_STORAGE_KEY = "performance-calculators-flight-plan";
-const FLIGHT_PLAN_STORAGE_VERSION = 2;
+const FLIGHT_PLAN_STORAGE_VERSION = 3;
 
 export type WeightBalancePlan = {
   registration: string;
@@ -173,7 +173,7 @@ const defaultFlightPlan: FlightPlan = {
     departureWeatherNow: true,
     arrivalWeatherNow: true,
     takeoffMass: true,
-    landingMass: false,
+    landingMass: true,
     climbStartFromTakeoff: false,
   },
 };
@@ -189,10 +189,10 @@ function mergeFlightPlan(storedFlightPlan: Partial<FlightPlan>): FlightPlan {
   };
 }
 
-function withTakeoffMassDefault(storedFlightPlan: Partial<FlightPlan>): Partial<FlightPlan> {
+function withMassDefaults(storedFlightPlan: Partial<FlightPlan>): Partial<FlightPlan> {
   return {
     ...storedFlightPlan,
-    imports: { ...defaultFlightPlan.imports, ...storedFlightPlan.imports, takeoffMass: true },
+    imports: { ...defaultFlightPlan.imports, ...storedFlightPlan.imports, takeoffMass: true, landingMass: true },
   };
 }
 
@@ -202,12 +202,16 @@ function migrateStoredFlightPlan(parsed: unknown): FlightPlan {
   if ("version" in candidate || "flightPlan" in candidate) {
     if (!candidate.flightPlan) return defaultFlightPlan;
     if (candidate.version === 1) {
-      return mergeFlightPlan(withTakeoffMassDefault(candidate.flightPlan));
+      return mergeFlightPlan(withMassDefaults(candidate.flightPlan));
+    }
+    if (candidate.version === 2) {
+      const plan = mergeFlightPlan(candidate.flightPlan);
+      return { ...plan, imports: { ...plan.imports, landingMass: true } };
     }
     if (candidate.version !== FLIGHT_PLAN_STORAGE_VERSION) return defaultFlightPlan;
     return mergeFlightPlan(candidate.flightPlan);
   }
-  return mergeFlightPlan(withTakeoffMassDefault(candidate));
+  return mergeFlightPlan(withMassDefaults(candidate));
 }
 
 function loadFlightPlan(): FlightPlan {

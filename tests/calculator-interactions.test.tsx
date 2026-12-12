@@ -271,6 +271,7 @@ describe("calculator interactions", () => {
 
     await waitFor(() => {
       const storedPlan = JSON.parse(window.localStorage.getItem("performance-calculators-flight-plan")!);
+      expect(storedPlan.imports.landingMass).toBe(true);
       expect(storedPlan.masses.startMassKg).toBeGreaterThan(storedPlan.masses.landingMassKg);
       expect(storedPlan.masses.landingFuelLiters).toBe(77);
     });
@@ -328,6 +329,36 @@ describe("calculator interactions", () => {
       expect(storedPlan.masses.startMassKg).toBe(850.3);
       expect(storedPlan.imports.takeoffMass).toBe(false);
     });
+  });
+
+  it("enables planned landing mass once for existing plans and remembers opting out", async () => {
+    const key = "performance-calculators-flight-plan";
+    window.localStorage.setItem(key, JSON.stringify({
+      version: 2,
+      flightPlan: {
+        imports: { takeoffMass: false, landingMass: false },
+        masses: {
+          startMassKg: 850, landingMassKg: 828.4, startFuelLiters: 60, landingFuelLiters: 30,
+          updatedAt: "2026-06-14T12:00:00.000Z",
+        },
+      },
+    }));
+    const user = userEvent.setup();
+    const mount = () => render(<MemoryRouter><FlightPlanProvider><LandingPage /></FlightPlanProvider></MemoryRouter>);
+    const view = mount();
+    const field = () => screen.getByText("Masse", { selector: ".field-label" }).parentElement!
+      .querySelector<HTMLInputElement>('input[type="number"]')!;
+    await user.click(screen.getByRole("button", { name: /Flugzeug & Betrieb/ }));
+    expect(field().value).toBe("829");
+    expect(field().disabled).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(key)!).imports.takeoffMass).toBe(false);
+    await user.click(screen.getByRole("checkbox", { name: "Masse übernommen" }));
+    fireEvent.change(field(), { target: { value: "840" } });
+    view.unmount();
+    mount();
+    await user.click(screen.getByRole("button", { name: /Flugzeug & Betrieb/ }));
+    expect(field().disabled).toBe(false);
+    expect(field().value).toBe("840");
   });
 
   it("keeps the supported decimal precision in slope input", () => {
